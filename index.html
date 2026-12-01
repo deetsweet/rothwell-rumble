@@ -267,13 +267,15 @@ p.x=180;c.x=460;c.face=-1;
 
 /* ---------- sound ---------- */
 let ac=null;
-let sfxG=null,musG=null,musEl=null,noiseBuf=null,clapBuf=null,musOn=true;
+let sfxG=null,musG=null,musEl=null,noiseBuf=null,clapBuf=null,musOn=true,musFaded=false;
 const initAudio=()=>{
   if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();
-    const m=ac.createGain();m.connect(ac.destination);sfxG=ac.createGain();sfxG.gain.value=.9;sfxG.connect(m);musG=ac.createGain();musG.gain.value=.22;musG.connect(m);
+    const m=ac.createGain();m.connect(ac.destination);sfxG=ac.createGain();sfxG.gain.value=.9;sfxG.connect(m);musG=ac.createGain();musG.gain.value=0;musG.connect(m);
     const L=ac.sampleRate;noiseBuf=ac.createBuffer(1,L,L);const nd=noiseBuf.getChannelData(0);for(let i=0;i<L;i++)nd[i]=Math.random()*2-1;
     clapBuf=ac.createBuffer(1,L*3,L);const cd=clapBuf.getChannelData(0);let env=0;for(let i=0;i<cd.length;i++){if(Math.random()<.0009)env=.6+Math.random()*.4;env*=.9965;cd[i]=(Math.random()*2-1)*env}
     musEl=new Audio('music.mp3');musEl.loop=true;musEl.preload='auto';try{ac.createMediaElementSource(musEl).connect(musG)}catch(e){musEl.volume=.25}
+    musEl.addEventListener('playing',()=>{if(musFaded)return;musFaded=true;const n=ac.currentTime;musG.gain.cancelScheduledValues(n);musG.gain.setValueAtTime(0,n);musG.gain.linearRampToValueAtTime(.22,n+4)});
+    loadSfx();
   }catch(e){}}
   if(ac&&ac.state==='suspended')ac.resume();
   if(musEl&&musOn&&musEl.paused)musEl.play().catch(()=>{});
@@ -292,18 +294,33 @@ function voice(f0,dur,o={}){
   g.connect(sfxG);os.start(n);os.stop(n+dur+.03);
   if(breath)noise(dur*.8,'bandpass',f2,1.2,vol*breath*.22,when);
 }
+/* recorded CC0 sounds (see CREDITS.md); synth versions remain as fallbacks */
+const SFXN=['ann_chooseyourcharacter','ann_fight','ann_finalround','ann_flawlessvictory','ann_ready','ann_round1','ann_round2','ann_round3','ann_time','ann_winner','ann_youlose','ann_youwin','bell','block0','block1','block2','cheer','crowd_goal1','crowd_goal2','crowd_roar1','crowd_roar3','f_g0','f_g1','f_g2','f_g3','f_g4','f_g5','f_g6','f_ko0','f_ko1','f_ko2','f_ko3','f_scream','f_yell','hit_h0','hit_h1','hit_h2','hit_h3','hit_h4','hit_m0','hit_m1','hit_m2','hit_m3','hit_m4','k_g0','k_g1','k_g2','m_atk0','m_atk1','m_atk2','m_atk3','m_atk4','m_atk5','m_atk6','m_atk7','m_atk8','m_big0','m_big1','m_big2','m_big3','m_big4','m_big5','m_hurt0','m_hurt1','m_hurt2','m_hurt3','m_hurt4','m_hurt5','m_hurt6','m_hurt7','m_hurt8','m_hurt9','m_ko0','m_ko1','p_hurt0','p_hurt1','p_hurt2','p_hurt3','swish0','swish1','swish2'];
+const BUF={};let sfxLoaded=false;
+function loadSfx(){if(sfxLoaded||!ac)return;sfxLoaded=true;
+  SFXN.forEach(n=>fetch('sfx/'+n+'.mp3').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(ab=>new Promise((res,rej)=>ac.decodeAudioData(ab,res,rej))).then(b=>{BUF[n]=b}).catch(()=>{}))}
+function play(n,o={}){if(!ac||!BUF[n])return false;const {rate=1,vol=1,when=0}=o,s=ac.createBufferSource(),g=ac.createGain();s.buffer=BUF[n];s.playbackRate.value=rate;g.gain.value=vol;s.connect(g).connect(sfxG);s.start(ac.currentTime+when);return true}
+const rnd=a=>a[Math.random()*a.length|0];
+const R=(p,k)=>Array.from({length:k},(_,i)=>p+i);
+const VOX={
+  male:{atk:R('m_atk',9),big:R('m_big',6),hurt:[...R('m_hurt',10),...R('p_hurt',4)],ko:['m_ko0','m_ko1']},
+  female:{atk:['f_g0','f_g1','f_g2'],big:['f_yell'],hurt:['f_g3','f_g4','f_g5','f_g6'],ko:['f_scream','f_ko0','f_ko1','f_ko2','f_ko3']},
+  kid:{atk:['k_g0','k_g1','k_g2','f_g0','f_g2'],big:['f_yell'],hurt:['f_g3','f_g4','f_g5','f_g6','f_g1'],ko:['f_ko0','f_ko1','f_ko2','f_ko3']}};
+const VC={zeke:['male',1.12],rival:['male',1.02],dan:['male',.93],harmony:['female',1.04],rivalh:['female',.95],joey:['kid',1.22],rivalj:['kid',1.12]};
 const PITCH={zeke:185,harmony:300,joey:340,rival:160,rivalh:265,rivalj:300,dan:112};
 const pf=f=>PITCH[f.key]||200;
+const vox=(f,kind,vol=.9)=>{const [set,rate]=VC[f.key]||['male',1];return play(rnd(VOX[set][kind]),{rate:rate*(.97+Math.random()*.06),vol})};
 const SFX={
-  swing(){noise(.12,'highpass',1800,.7,.12)},
-  yell(f,kind){const p=pf(f)*(.95+Math.random()*.12);if(kind==='special')voice(p*1.05,.46,{f1:800,f2:1200,slide:-.15,vib:.04});else voice(p*1.15,kind==='kick'?.27:.2,{f1:kind==='kick'?820:700,f2:1300,slide:-.35})},
-  oof(f){const p=pf(f)*(.9+Math.random()*.1);voice(p*.92,.22,{f1:360,f2:820,slide:-.45,breath:.7,vol:.6})},
-  scream(f){const p=pf(f);voice(p*1.6,1.05,{f1:880,f2:1300,slide:-.55,vib:.06,breath:.25,vol:.6})},
-  impact(big){thump(140,45,.18,big?.9:.6);noise(.09,'lowpass',big?1400:1000,.8,big?.7:.5)},
-  clank(){snd(1150,.09,'square');snd(1730,.07,'square');noise(.06,'highpass',3000,.8,.25)},
-  cheer(dur=2.6){if(!ac)return;const n=ac.currentTime,s=ac.createBufferSource(),bf=ac.createBiquadFilter(),g=ac.createGain();s.buffer=clapBuf;bf.type='bandpass';bf.frequency.value=2200;bf.Q.value=.6;g.gain.setValueAtTime(.0001,n);g.gain.exponentialRampToValueAtTime(.55,n+.25);g.gain.setValueAtTime(.55,n+dur*.6);g.gain.exponentialRampToValueAtTime(.0001,n+dur);s.connect(bf).connect(g).connect(sfxG);s.start(n);s.stop(n+dur);
-    noise(dur,'bandpass',900,.5,.18);for(let i=0;i<14;i++){const p=170+Math.random()*260;voice(p,.5+Math.random()*.6,{f1:380,f2:900,slide:.35+Math.random()*.3,vol:.09,breath:.2,when:Math.random()*dur*.6})}},
+  swing(){play('swish'+(Math.random()*3|0),{vol:.5,rate:.9+Math.random()*.2})||noise(.12,'highpass',1800,.7,.12)},
+  yell(f,kind){vox(f,kind==='special'?'big':'atk')||voice(pf(f)*1.15,.2,{f1:700,f2:1300,slide:-.35})},
+  oof(f){vox(f,'hurt',.85)||voice(pf(f)*.92,.22,{f1:360,f2:820,slide:-.45,breath:.7,vol:.6})},
+  scream(f){vox(f,'ko',1)||voice(pf(f)*1.6,1.05,{f1:880,f2:1300,slide:-.55,vib:.06,breath:.25,vol:.6})},
+  impact(big){play((big?'hit_h':'hit_m')+(Math.random()*5|0),{vol:big?1:.85,rate:.95+Math.random()*.1})||(thump(140,45,.18,big?.9:.6),noise(.09,'lowpass',big?1400:1000,.8,big?.7:.5))},
+  clank(){play('block'+(Math.random()*3|0),{vol:.8})||(snd(1150,.09,'square'),noise(.06,'highpass',3000,.8,.25))},
+  cheer(big){play(big?rnd(['crowd_goal1','crowd_goal2']):rnd(['crowd_roar1','crowd_roar3','cheer']),{vol:big?.75:.6})},
   heart(){thump(75,42,.13,.75);thump(65,38,.12,.5,.17)},
+  bell(){play('bell',{vol:.7})},
+  ann(n,when=0){return play('ann_'+n,{vol:1,when})},
   gong(){[110,163,247,311].forEach((f,i)=>thump(f,f*.98,1.4-i*.2,.18/(i+1)))}
 };
 
@@ -371,12 +388,14 @@ function togglePause(){
   if($('sPause').classList.contains('on')){paused=false;show(null);return}
   if(['intro','fight','ko'].includes(mode)&&!document.querySelector('.scr.on')){paused=true;show('sPause')}
 }
-document.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{initAudio();twoP=b.dataset.m==='2';document.body.classList.toggle('two',twoP);pickSide=1;show('sChar');refreshChar();snd(440,.1)}));
+document.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{initAudio();twoP=b.dataset.m==='2';document.body.classList.toggle('two',twoP);pickSide=1;show('sChar');refreshChar();SFX.ann('chooseyourcharacter')||snd(440,.1)}));
 $('cBack').addEventListener('click',()=>show('sMenu'));
 $('cNext').addEventListener('click',()=>{setChar(p,pick1);setChar(c,pick2);show('sStage');buildStages();snd(440,.1)});
 $('sBack').addEventListener('click',()=>{show('sChar');refreshChar()});
 $('sGo').addEventListener('click',()=>{initAudio();paused=false;show(null);newMatch(false)});
 $('pz').addEventListener('click',togglePause);
+['pointerdown','keydown','touchend'].forEach(ev=>addEventListener(ev,()=>initAudio(),{capture:true}));
+initAudio();
 document.querySelectorAll('.mus').forEach(b=>b.addEventListener('click',()=>{initAudio();setMusic(!musOn)}));
 $('pRes').addEventListener('click',togglePause);
 $('pRe').addEventListener('click',()=>{paused=false;show(null);newMatch(false)});
@@ -423,7 +442,7 @@ function damage(o,dmg,kb,px,py,by){
   if(o.st==='block'){o.hp=Math.max(1,o.hp-(by&&by.key==='dan'?3:1)/(o.key==='dan'?3:1));o.vx=kb*.6;spark(px,py,'#bfe6ff',6);hits.push({x:px,y:py,t:0,c:'#bfe6ff',r:Math.random()});SFX.clank();return}
   o.hp-=dmg;o.st='hit';o.t=0;o.vx=kb;o.vy=o.y<G?-4:0;o.flash=8;shake=dmg>8?6:4;cheer=50;
   spark(px,py,'#ffd23f');hits.push({x:px,y:py,t:0,c:'#fff3a8',r:Math.random()});SFX.impact(dmg>8);
-  if(o.hp<=0){o.hp=0;o.st='ko';o.t=0;o.vy=-7;o.vx=kb*1.6;cheer=200;SFX.scream(o);setTimeout(()=>SFX.cheer(3),450);endRound('K.O.')}else if(Math.random()<.75)SFX.oof(o)
+  if(o.hp<=0){o.hp=0;o.st='ko';o.t=0;o.vy=-7;o.vx=kb*1.6;cheer=200;SFX.scream(o);SFX.bell();setTimeout(()=>SFX.cheer(true),500);endRound('K.O.')}else if(Math.random()<.75)SFX.oof(o)
 }
 function tryHit(f,o,m){
   const dx=(o.x-f.x)*f.face;
@@ -460,10 +479,10 @@ function upd(f,o,inp){
 }
 
 /* ---------- rounds ---------- */
-function endRound(m){if(mode!=='fight')return;mode='ko';msgT=0;koMsg=m;if(m==='TIME'){SFX.gong();SFX.cheer(1.8)}}
+function endRound(m){if(mode!=='fight')return;mode='ko';msgT=0;koMsg=m;if(m==='TIME'){SFX.ann('time')||SFX.gong();setTimeout(()=>SFX.cheer(false),700)}}
 function finishRound(){
   if(p.hp>c.hp)p.wins++;else if(c.hp>p.hp)c.wins++;
-  if(p.wins>=2||c.wins>=2){mode='over';msgT=0;cheer=240;SFX.cheer(3.2);if(p.wins>=2||twoP){snd(523,.15);setTimeout(()=>snd(784,.3),150)}else snd(150,.5,'sawtooth')}
+  if(p.wins>=2||c.wins>=2){mode='over';msgT=0;cheer=240;const w=p.wins>=2?p:c;SFX.cheer(true);SFX.ann(twoP?'winner':(w===p?'youwin':'youlose'),.3);if(w.hp>=100)SFX.ann('flawlessvictory',1.8)}
   else{round++;resetRound()}
 }
 const rd=n=>{const I=IN[n];return{l:I.K.l|0,r:I.K.r|0,u:I.P.u|0,p:I.P.p|0,k:I.P.k|0,s:I.P.s|0,b:I.K.b|0}};
@@ -471,7 +490,8 @@ const rd=n=>{const I=IN[n];return{l:I.K.l|0,r:I.K.r|0,u:I.P.u|0,p:I.P.p|0,k:I.P.
 function step(){
   frame++;
   if(mode==='fight'){const low=Math.min(...[p,c].filter(f=>f.hp>0).map(f=>f.hp));if(low<=25){if(--hbT<=0){SFX.heart();hbT=Math.round(26+low*1.6)}}else hbT=0}
-  if(mode==='intro'&&msgT===1)SFX.gong();for(const k of clouds){k.x+=k.v;if(k.x>LW+10)k.x=-45}msgT++;if(cheer)cheer--;
+  if(mode==='intro'&&msgT===2){(p.wins===1&&c.wins===1?SFX.ann('finalround'):SFX.ann('round'+Math.min(3,round)))||SFX.gong()}
+  if(mode==='intro'&&msgT===62)SFX.ann('fight');for(const k of clouds){k.x+=k.v;if(k.x>LW+10)k.x=-45}msgT++;if(cheer)cheer--;
   let ip=NONE,ic=NONE;
   if(mode==='fight'){
     ip=rd(1);ic=twoP?rd(2):aiInput(c,p);

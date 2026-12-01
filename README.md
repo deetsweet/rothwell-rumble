@@ -31,4 +31,5 @@ Zeke, Harmony and Joey, plus Shadow versions of each. There is also one secret f
 
 - `index.html` – the whole game (sprites and stages are embedded)
 - `music.mp3` – background music, "Voltage Fighter"
+- `sfx/` – sound effects and announcer clips (all CC0, see `CREDITS.md`)
 - `favicon.ico`, `icon.png` – icons
